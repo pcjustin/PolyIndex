@@ -221,3 +221,19 @@ class TestDiscoverFiles:
             assert files[0] == nfc_name
             # Verify it's strictly NFC
             assert files[0] == unicodedata.normalize("NFC", files[0])
+
+    def test_ignore_dot_underscore_files(self) -> None:
+        """Test that macOS resource fork files (._*) are ignored."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            
+            # Create valid audio file
+            (tmpdir_path / "song.mp3").touch()
+            # Create resource fork file
+            (tmpdir_path / "._song.mp3").touch()
+            
+            files = discover_files(str(tmpdir_path))
+            
+            assert "song.mp3" in files
+            assert "._song.mp3" not in files
+            assert len(files) == 1

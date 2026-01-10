@@ -147,7 +147,13 @@ python -m polyindex /path/to/music | head -20
 
 ## Testing
 
-Run the test suite:
+First, install the development dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Then run the test suite:
 
 ```bash
 python -m pytest tests/ -v

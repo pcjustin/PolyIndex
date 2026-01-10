@@ -81,7 +81,12 @@ def discover_files(root_path: str) -> List[str]:
     # Discover all audio files
     audio_files = []
     for item in root.rglob("*"):
-        if item.is_file() and is_audio_file(item):
+        if (
+            item.is_file()
+            and is_audio_file(item)
+            and not item.name.startswith("._")
+            and not item.name.startswith(".")
+        ):
             # Get relative path and normalize to forward slashes
             rel_path = item.relative_to(root)
             # Convert to POSIX path (forward slashes)
