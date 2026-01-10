@@ -12,7 +12,7 @@ from polyindex.output import (
     write_stdout,
     write_file,
     _group_by_top_level,
-    _make_relative_to_output,
+    make_relative_to_output,
     generate_multi_playlists,
 )
 
@@ -175,7 +175,7 @@ class TestGroupByTopLevel:
 
 
 class TestMakeRelativeToOutput:
-    """Tests for _make_relative_to_output function."""
+    """Tests for make_relative_to_output function."""
 
     def test_common_case_subdir_under_output(self) -> None:
         """Test when scan_root is subdirectory of output_dir."""
@@ -184,7 +184,7 @@ class TestMakeRelativeToOutput:
             scan_root = tmpdir_path / "MUSIC"
             output_dir = tmpdir_path
 
-            result = _make_relative_to_output(
+            result = make_relative_to_output(
                 "album/track01.mp3", str(scan_root), str(output_dir)
             )
             assert result == "MUSIC/album/track01.mp3"
@@ -192,7 +192,7 @@ class TestMakeRelativeToOutput:
     def test_scan_root_equals_output_dir(self) -> None:
         """Test when scan_root equals output_dir."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            result = _make_relative_to_output(
+            result = make_relative_to_output(
                 "album/track01.mp3", tmpdir, tmpdir
             )
             assert result == "album/track01.mp3"
@@ -205,7 +205,7 @@ class TestMakeRelativeToOutput:
             output_dir = tmpdir_path / "subdir"
             output_dir.mkdir()
 
-            result = _make_relative_to_output(
+            result = make_relative_to_output(
                 "album/track01.mp3", str(scan_root), str(output_dir)
             )
             # Should use absolute path when output_dir is under scan_root
@@ -218,7 +218,7 @@ class TestMakeRelativeToOutput:
             scan_root = tmpdir_path / "MUSIC"
             output_dir = tmpdir_path
 
-            result = _make_relative_to_output(
+            result = make_relative_to_output(
                 "日本語/曲01.mp3", str(scan_root), str(output_dir)
             )
             assert result == "MUSIC/日本語/曲01.mp3"

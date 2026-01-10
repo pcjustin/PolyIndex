@@ -172,6 +172,33 @@ class TestMain:
             assert "cover.jpg" not in captured.out
             assert "README.txt" not in captured.out
 
+    def test_main_single_file_relative_paths(self) -> None:
+        """Test that single-file mode generates paths relative to output file."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            # Structure:
+            # tmpdir/
+            #   MUSIC/
+            #     song.mp3
+            #   playlist.m3u (output here)
+            
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+            (scan_root / "song.mp3").touch()
+
+            output_file = tmpdir_path / "playlist.m3u"
+
+            # Run polyindex MUSIC -o playlist.m3u
+            exit_code = main([str(scan_root), "-o", str(output_file)])
+
+            assert exit_code == 0
+            
+            content = output_file.read_text(encoding="utf-8")
+            # Should be "MUSIC/song.mp3", NOT "song.mp3"
+            assert "MUSIC/song.mp3" in content
+            assert content.strip() == "MUSIC/song.mp3"
+
     def test_main_multi_playlist_mode(self) -> None:
         """Test multi-playlist generation when -o is directory."""
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -66,7 +66,7 @@ def _group_by_top_level(paths: List[str]) -> Dict[str, List[str]]:
     return dict(groups)
 
 
-def _make_relative_to_output(
+def make_relative_to_output(
     file_path: str, scan_root: str, output_dir: str
 ) -> str:
     """Transform path to be relative to output directory.
@@ -130,7 +130,7 @@ def generate_multi_playlists(
     for top_level_dir, paths in sorted(groups.items()):
         # Transform paths to be relative to output directory
         transformed_paths = [
-            _make_relative_to_output(p, scan_root, output_dir)
+            make_relative_to_output(p, scan_root, output_dir)
             for p in paths
         ]
 
