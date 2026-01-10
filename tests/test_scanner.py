@@ -1,0 +1,178 @@
+"""Tests for scanner module."""
+
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from polyindex.scanner import discover_files, is_audio_file, AUDIO_EXTENSIONS
+
+
+class TestIsAudioFile:
+    """Tests for is_audio_file function."""
+
+    def test_mp3_recognized(self) -> None:
+        """Test that .mp3 files are recognized."""
+        assert is_audio_file(Path("song.mp3"))
+
+    def test_flac_recognized(self) -> None:
+        """Test that .flac files are recognized."""
+        assert is_audio_file(Path("song.flac"))
+
+    def test_wav_recognized(self) -> None:
+        """Test that .wav files are recognized."""
+        assert is_audio_file(Path("song.wav"))
+
+    def test_dsf_recognized(self) -> None:
+        """Test that .dsf files are recognized."""
+        assert is_audio_file(Path("song.dsf"))
+
+    def test_case_insensitive(self) -> None:
+        """Test that extension matching is case-insensitive."""
+        assert is_audio_file(Path("song.MP3"))
+        assert is_audio_file(Path("song.FlAc"))
+        assert is_audio_file(Path("song.WAV"))
+
+    def test_text_file_not_recognized(self) -> None:
+        """Test that .txt files are not recognized."""
+        assert not is_audio_file(Path("README.txt"))
+
+    def test_jpg_not_recognized(self) -> None:
+        """Test that .jpg files are not recognized."""
+        assert not is_audio_file(Path("cover.jpg"))
+
+    def test_all_supported_extensions(self) -> None:
+        """Test all supported audio extensions."""
+        for ext in AUDIO_EXTENSIONS:
+            assert is_audio_file(Path(f"song{ext}"))
+
+
+class TestDiscoverFiles:
+    """Tests for discover_files function."""
+
+    def test_empty_directory(self) -> None:
+        """Test scanning an empty directory."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result = discover_files(tmpdir)
+            assert result == []
+
+    def test_single_audio_file(self) -> None:
+        """Test discovering a single audio file."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            audio_file = Path(tmpdir) / "song.mp3"
+            audio_file.touch()
+
+            result = discover_files(tmpdir)
+            assert result == ["song.mp3"]
+
+    def test_multiple_files_sorted(self) -> None:
+        """Test that files are returned in sorted order."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            files = ["zebra.mp3", "apple.mp3", "banana.mp3"]
+            for fname in files:
+                (Path(tmpdir) / fname).touch()
+
+            result = discover_files(tmpdir)
+            assert result == ["apple.mp3", "banana.mp3", "zebra.mp3"]
+
+    def test_nested_directories(self) -> None:
+        """Test discovering files in nested directories."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            album_dir = tmpdir_path / "artist" / "album"
+            album_dir.mkdir(parents=True)
+            (album_dir / "01.mp3").touch()
+            (album_dir / "02.flac").touch()
+
+            result = discover_files(tmpdir)
+            assert "artist/album/01.mp3" in result
+            assert "artist/album/02.flac" in result
+
+    def test_mixed_audio_and_non_audio(self) -> None:
+        """Test that only audio files are returned."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            (tmpdir_path / "song.mp3").touch()
+            (tmpdir_path / "cover.jpg").touch()
+            (tmpdir_path / "README.txt").touch()
+
+            result = discover_files(tmpdir)
+            assert result == ["song.mp3"]
+
+    def test_case_insensitive_extensions(self) -> None:
+        """Test that uppercase extensions are recognized."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            (tmpdir_path / "SONG.MP3").touch()
+            (tmpdir_path / "track.FlAc").touch()
+
+            result = discover_files(tmpdir)
+            assert "SONG.MP3" in result
+            assert "track.FlAc" in result
+
+    def test_deterministic_output(self) -> None:
+        """Test that multiple scans produce identical output."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            for i in range(5):
+                (tmpdir_path / f"track{i:02d}.mp3").touch()
+
+            result1 = discover_files(tmpdir)
+            result2 = discover_files(tmpdir)
+            assert result1 == result2
+
+    def test_nonexistent_directory(self) -> None:
+        """Test that nonexistent directory raises FileNotFoundError."""
+        with pytest.raises(FileNotFoundError):
+            discover_files("/nonexistent/path/that/does/not/exist")
+
+    def test_file_not_directory(self) -> None:
+        """Test that passing a file raises NotADirectoryError."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            test_file = tmpdir_path / "test.txt"
+            test_file.touch()
+
+            with pytest.raises(NotADirectoryError):
+                discover_files(str(test_file))
+
+    def test_unicode_filenames(self) -> None:
+        """Test that unicode filenames are handled correctly."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            (tmpdir_path / "日本語.mp3").touch()
+            (tmpdir_path / "Русский.flac").touch()
+
+            result = discover_files(tmpdir)
+            assert "日本語.mp3" in result
+            assert "Русский.flac" in result
+
+    def test_complex_directory_structure(self) -> None:
+        """Test with complex multi-level directory structure."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            # Create artist/album structure
+            for album_num in range(1, 3):
+                album_dir = tmpdir_path / f"artist" / f"album_{album_num}"
+                album_dir.mkdir(parents=True)
+                for track_num in range(1, 4):
+                    (album_dir / f"track{track_num:02d}.mp3").touch()
+
+            result = discover_files(tmpdir)
+            assert len(result) == 6
+            assert "artist/album_1/track01.mp3" in result
+            assert "artist/album_2/track03.mp3" in result
+
+    def test_forward_slashes_in_paths(self) -> None:
+        """Test that returned paths use forward slashes."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            subdir = tmpdir_path / "sub" / "dir"
+            subdir.mkdir(parents=True)
+            (subdir / "song.mp3").touch()
+
+            result = discover_files(tmpdir)
+            # Should use forward slashes, not backslashes
+            assert result == ["sub/dir/song.mp3"]
+            assert "\\" not in result[0]
