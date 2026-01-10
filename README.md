@@ -6,6 +6,7 @@ PolyIndex is a Python CLI tool that generates `.m3u` playlists from audio file d
 
 - **Recursive directory scanning** - Discovers all audio files in directory trees
 - **Deterministic output** - Same input always produces identical output (lexicographically sorted)
+- **Single or multiple playlists** - Generate one playlist or separate playlists per subdirectory
 - **No metadata parsing** - Identifies files by extension only
 - **Cross-platform paths** - Uses forward slashes for maximum portability
 - **UTF-8 support** - Handles Unicode filenames correctly
@@ -55,10 +56,30 @@ Or use shell redirection:
 python -m polyindex /path/to/music > playlist.m3u
 ```
 
+### Multi-Playlist Mode
+
+When `-o` points to a **directory**, PolyIndex generates separate `.m3u` files for each top-level subdirectory:
+
+```bash
+python -m polyindex /path/to/music -o /output/directory
+```
+
+This creates one playlist file per album/subdirectory:
+```
+/output/directory/Album1.m3u
+/output/directory/Album2.m3u
+/output/directory/Album3.m3u
+```
+
+Each playlist contains only files from that subdirectory, with paths relative to the output directory.
+
 ### Command-line Options
 
 - `root` - (Required) Root directory to scan for audio files
-- `-o, --output` - (Optional) Output file path. If not specified, writes to stdout
+- `-o, --output` - (Optional) Output destination:
+  - If **file path**: Creates a single `.m3u` file
+  - If **directory**: Creates separate `.m3u` files for each top-level subdirectory
+  - If omitted: Writes single playlist to stdout
 
 ## Examples
 
@@ -79,6 +100,27 @@ another_artist/work/song01.flac
 
 ```bash
 python -m polyindex /Volumes/MyDrive/MUSIC -o /Volumes/MyDrive/playlist.m3u
+```
+
+### Generate Playlists for Each Album
+
+```bash
+python -m polyindex /Volumes/SD_CARD/MUSIC -o /Volumes/SD_CARD
+```
+
+Creates:
+```
+/Volumes/SD_CARD/Album1.m3u
+/Volumes/SD_CARD/Album2.m3u
+/Volumes/SD_CARD/Album3.m3u
+...
+```
+
+Each `.m3u` file contains only tracks from that album, with paths relative to `/Volumes/SD_CARD`:
+```
+MUSIC/Album1/track01.mp3
+MUSIC/Album1/track02.mp3
+...
 ```
 
 ### Use with Pipe

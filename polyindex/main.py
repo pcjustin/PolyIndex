@@ -2,11 +2,12 @@
 
 import argparse
 import sys
+from pathlib import Path
 from typing import Optional
 
 from polyindex.scanner import discover_files
 from polyindex.playlist import create_playlist
-from polyindex.output import write_stdout, write_file
+from polyindex.output import write_stdout, write_file, generate_multi_playlists
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -51,13 +52,19 @@ def main(argv: Optional[list] = None) -> int:
         # Scan directory for audio files
         paths = discover_files(args.root)
 
-        # Create playlist
-        playlist = create_playlist(paths)
-
-        # Output playlist
+        # Output playlist(s)
         if args.output:
-            write_file(args.output, playlist)
+            output_path = Path(args.output)
+            if output_path.is_dir():
+                # Multi-playlist mode
+                generate_multi_playlists(args.output, args.root, paths)
+            else:
+                # Single file mode
+                playlist = create_playlist(paths)
+                write_file(args.output, playlist)
         else:
+            # Stdout mode
+            playlist = create_playlist(paths)
             write_stdout(playlist)
 
         return 0

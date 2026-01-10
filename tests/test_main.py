@@ -171,3 +171,106 @@ class TestMain:
             assert "song.mp3" in captured.out
             assert "cover.jpg" not in captured.out
             assert "README.txt" not in captured.out
+
+    def test_main_multi_playlist_mode(self) -> None:
+        """Test multi-playlist generation when -o is directory."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            # Create scan root with subdirectories
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+
+            album1 = scan_root / "Album1"
+            album1.mkdir()
+            (album1 / "track01.mp3").touch()
+            (album1 / "track02.mp3").touch()
+
+            album2 = scan_root / "Album2"
+            album2.mkdir()
+            (album2 / "song01.flac").touch()
+
+            # Create output directory
+            output_dir = tmpdir_path / "playlists"
+            output_dir.mkdir()
+
+            # Run with -o pointing to directory
+            exit_code = main([str(scan_root), "-o", str(output_dir)])
+
+            assert exit_code == 0
+            assert (output_dir / "Album1.m3u").exists()
+            assert (output_dir / "Album2.m3u").exists()
+
+    def test_main_multi_playlist_paths_relative_to_output(self) -> None:
+        """Test that paths in multi-playlist files are relative to output."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+
+            album = scan_root / "TestAlbum"
+            album.mkdir()
+            (album / "track01.mp3").touch()
+
+            output_dir = tmpdir_path / "out"
+            output_dir.mkdir()
+
+            exit_code = main([str(scan_root), "-o", str(output_dir)])
+
+            assert exit_code == 0
+
+            # Verify path format
+            playlist_file = output_dir / "TestAlbum.m3u"
+            content = playlist_file.read_text(encoding="utf-8")
+            # Should contain relative path MUSIC/TestAlbum/track01.mp3
+            assert "MUSIC/TestAlbum/track01.mp3" in content
+
+    def test_main_output_file_in_nonexistent_dir(self, capsys) -> None:
+        """Test error when output file parent directory doesn't exist."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+            (scan_root / "track.mp3").touch()
+
+            # Nonexistent file in nonexistent directory
+            nonexistent = str(tmpdir_path / "nonexistent" / "playlist.m3u")
+            exit_code = main([str(scan_root), "-o", nonexistent])
+
+            assert exit_code == 1
+            captured = capsys.readouterr()
+            assert "Error" in captured.err
+
+    def test_main_backward_compatibility_single_file(self) -> None:
+        """Test that single-file output mode still works."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+            (scan_root / "song.mp3").touch()
+
+            output_file = tmpdir_path / "playlist.m3u"
+
+            exit_code = main([str(scan_root), "-o", str(output_file)])
+
+            assert exit_code == 0
+            assert output_file.exists()
+            content = output_file.read_text(encoding="utf-8")
+            assert "song.mp3" in content
+
+    def test_main_backward_compatibility_stdout(self, capsys) -> None:
+        """Test that stdout mode still works."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+            (scan_root / "song.mp3").touch()
+
+            # No -o argument, should write to stdout
+            exit_code = main([str(scan_root)])
+
+            assert exit_code == 0
+            captured = capsys.readouterr()
+            assert "song.mp3" in captured.out

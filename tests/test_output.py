@@ -8,7 +8,13 @@ import sys
 import pytest
 
 from polyindex.playlist import Playlist
-from polyindex.output import write_stdout, write_file
+from polyindex.output import (
+    write_stdout,
+    write_file,
+    _group_by_top_level,
+    _make_relative_to_output,
+    generate_multi_playlists,
+)
 
 
 class TestWriteStdout:
@@ -117,3 +123,212 @@ class TestWriteFile:
 
         with pytest.raises(IOError):
             write_file(output_path, playlist)
+
+
+class TestGroupByTopLevel:
+    """Tests for _group_by_top_level function."""
+
+    def test_empty_list(self) -> None:
+        """Test grouping empty list."""
+        result = _group_by_top_level([])
+        assert result == {}
+
+    def test_single_subdirectory(self) -> None:
+        """Test grouping files in single subdirectory."""
+        paths = ["album/track01.mp3", "album/track02.mp3"]
+        result = _group_by_top_level(paths)
+        assert result == {"album": ["album/track01.mp3", "album/track02.mp3"]}
+
+    def test_multiple_subdirectories(self) -> None:
+        """Test grouping files in multiple subdirectories."""
+        paths = [
+            "album1/track01.mp3",
+            "album1/track02.mp3",
+            "album2/song01.flac",
+        ]
+        result = _group_by_top_level(paths)
+        assert result == {
+            "album1": ["album1/track01.mp3", "album1/track02.mp3"],
+            "album2": ["album2/song01.flac"],
+        }
+
+    def test_nested_subdirectories(self) -> None:
+        """Test that only top-level directory is key."""
+        paths = ["album/disc1/track01.mp3", "album/disc2/track01.mp3"]
+        result = _group_by_top_level(paths)
+        assert result == {
+            "album": ["album/disc1/track01.mp3", "album/disc2/track01.mp3"]
+        }
+
+    def test_unicode_directory_names(self) -> None:
+        """Test grouping with unicode directory names."""
+        paths = [
+            "日本語/曲01.mp3",
+            "日本語/曲02.mp3",
+            "Русский/песня01.flac",
+        ]
+        result = _group_by_top_level(paths)
+        assert result == {
+            "日本語": ["日本語/曲01.mp3", "日本語/曲02.mp3"],
+            "Русский": ["Русский/песня01.flac"],
+        }
+
+
+class TestMakeRelativeToOutput:
+    """Tests for _make_relative_to_output function."""
+
+    def test_common_case_subdir_under_output(self) -> None:
+        """Test when scan_root is subdirectory of output_dir."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            scan_root = tmpdir_path / "MUSIC"
+            output_dir = tmpdir_path
+
+            result = _make_relative_to_output(
+                "album/track01.mp3", str(scan_root), str(output_dir)
+            )
+            assert result == "MUSIC/album/track01.mp3"
+
+    def test_scan_root_equals_output_dir(self) -> None:
+        """Test when scan_root equals output_dir."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result = _make_relative_to_output(
+                "album/track01.mp3", tmpdir, tmpdir
+            )
+            assert result == "album/track01.mp3"
+
+    def test_scan_root_parent_of_output_dir(self) -> None:
+        """Test when scan_root is parent of output_dir."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            scan_root = tmpdir_path
+            output_dir = tmpdir_path / "subdir"
+            output_dir.mkdir()
+
+            result = _make_relative_to_output(
+                "album/track01.mp3", str(scan_root), str(output_dir)
+            )
+            # Should use absolute path when output_dir is under scan_root
+            assert "album/track01.mp3" in result
+
+    def test_unicode_paths(self) -> None:
+        """Test with unicode filenames."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            scan_root = tmpdir_path / "MUSIC"
+            output_dir = tmpdir_path
+
+            result = _make_relative_to_output(
+                "日本語/曲01.mp3", str(scan_root), str(output_dir)
+            )
+            assert result == "MUSIC/日本語/曲01.mp3"
+
+
+class TestGenerateMultiPlaylists:
+    """Tests for generate_multi_playlists function."""
+
+    def test_generate_multiple_playlists(self) -> None:
+        """Test generating multiple playlists for multiple subdirectories."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            # Create scan root with subdirectories
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+
+            album1 = scan_root / "Album1"
+            album1.mkdir()
+            (album1 / "track01.mp3").touch()
+            (album1 / "track02.mp3").touch()
+
+            album2 = scan_root / "Album2"
+            album2.mkdir()
+            (album2 / "song01.flac").touch()
+
+            # Create output directory
+            output_dir = tmpdir_path / "playlists"
+            output_dir.mkdir()
+
+            # Paths from scanner
+            paths = [
+                "Album1/track01.mp3",
+                "Album1/track02.mp3",
+                "Album2/song01.flac",
+            ]
+
+            # Generate playlists
+            generate_multi_playlists(str(output_dir), str(scan_root), paths)
+
+            # Verify playlist files exist
+            assert (output_dir / "Album1.m3u").exists()
+            assert (output_dir / "Album2.m3u").exists()
+
+    def test_playlist_content_has_correct_paths(self) -> None:
+        """Test that playlist content has paths relative to output dir."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+
+            album = scan_root / "TestAlbum"
+            album.mkdir()
+            (album / "track01.mp3").touch()
+
+            output_dir = tmpdir_path / "out"
+            output_dir.mkdir()
+
+            paths = ["TestAlbum/track01.mp3"]
+            generate_multi_playlists(str(output_dir), str(scan_root), paths)
+
+            # Read playlist and verify path format
+            playlist_file = output_dir / "TestAlbum.m3u"
+            content = playlist_file.read_text(encoding="utf-8")
+            assert "MUSIC/TestAlbum/track01.mp3" in content
+
+    def test_output_dir_not_exist(self) -> None:
+        """Test error when output directory doesn't exist."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            nonexistent = str(Path(tmpdir) / "nonexistent")
+            paths = ["album/track01.mp3"]
+
+            with pytest.raises(FileNotFoundError):
+                generate_multi_playlists(nonexistent, tmpdir, paths)
+
+    def test_no_subdirectories_warning(self, capsys) -> None:
+        """Test warning when no subdirectories found."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+
+            output_dir = tmpdir_path / "out"
+            output_dir.mkdir()
+
+            # No paths - empty list
+            generate_multi_playlists(str(output_dir), str(scan_root), [])
+
+            captured = capsys.readouterr()
+            assert "Warning: No subdirectories found" in captured.err
+
+    def test_unicode_directory_names(self) -> None:
+        """Test with unicode directory names."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+
+            album = scan_root / "日本語"
+            album.mkdir()
+            (album / "曲01.mp3").touch()
+
+            output_dir = tmpdir_path / "out"
+            output_dir.mkdir()
+
+            paths = ["日本語/曲01.mp3"]
+            generate_multi_playlists(str(output_dir), str(scan_root), paths)
+
+            # Verify playlist file with unicode name created
+            assert (output_dir / "日本語.m3u").exists()
