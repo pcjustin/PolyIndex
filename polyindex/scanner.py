@@ -1,7 +1,8 @@
 """Directory scanning and audio file discovery."""
 
+import re
 from pathlib import Path
-from typing import List
+from typing import List, Union
 
 
 AUDIO_EXTENSIONS = {
@@ -28,11 +29,30 @@ def is_audio_file(path: Path) -> bool:
     return path.suffix.lower() in AUDIO_EXTENSIONS
 
 
+def natural_sort_key(s: str) -> List[Union[str, int]]:
+    """Generate a key for natural sorting.
+
+    Splits string into a list of strings and integers.
+    e.g., "file10.mp3" -> ["file", 10, ".mp3"]
+
+    Args:
+        s: String to generate key for
+
+    Returns:
+        List of strings and integers
+    """
+    return [
+        int(text) if text.isdigit() else text.lower()
+        for text in re.split(r"(\d+)", s)
+    ]
+
+
 def discover_files(root_path: str) -> List[str]:
     """Recursively discover all audio files in a directory tree.
 
     Scans the directory tree from root_path, finding all audio files
     and returning them as sorted relative paths using forward slashes.
+    Uses natural sorting (e.g. 1.mp3, 2.mp3, 10.mp3).
 
     Args:
         root_path: Root directory path to scan (must exist and be readable)
@@ -66,5 +86,5 @@ def discover_files(root_path: str) -> List[str]:
             posix_path = rel_path.as_posix()
             audio_files.append(posix_path)
 
-    # Sort lexicographically for deterministic output
-    return sorted(audio_files)
+    # Sort using natural sort key
+    return sorted(audio_files, key=natural_sort_key)

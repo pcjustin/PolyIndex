@@ -165,14 +165,33 @@ class TestDiscoverFiles:
             assert "artist/album_2/track03.mp3" in result
 
     def test_forward_slashes_in_paths(self) -> None:
-        """Test that returned paths use forward slashes."""
+        """Test that paths always use forward slashes even on Windows."""
+        # This test primarily ensures consistency across platforms
+        # The implementation specifically converts to POSIX paths
         with tempfile.TemporaryDirectory() as tmpdir:
             tmpdir_path = Path(tmpdir)
-            subdir = tmpdir_path / "sub" / "dir"
-            subdir.mkdir(parents=True)
+            
+            subdir = tmpdir_path / "subdir"
+            subdir.mkdir()
             (subdir / "song.mp3").touch()
+            
+            files = discover_files(str(tmpdir_path))
+            
+            assert "subdir/song.mp3" in files
+            assert "\\" not in files[0]
 
-            result = discover_files(tmpdir)
-            # Should use forward slashes, not backslashes
-            assert result == ["sub/dir/song.mp3"]
-            assert "\\" not in result[0]
+    def test_natural_sorting(self) -> None:
+        """Test that files are sorted using natural sorting (1, 2, 10)."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            
+            # Create files: 1.mp3, 2.mp3, 10.mp3
+            # Lexicographical order: 1.mp3, 10.mp3, 2.mp3
+            # Natural order: 1.mp3, 2.mp3, 10.mp3
+            (tmpdir_path / "1.mp3").touch()
+            (tmpdir_path / "2.mp3").touch()
+            (tmpdir_path / "10.mp3").touch()
+            
+            files = discover_files(str(tmpdir_path))
+            
+            assert files == ["1.mp3", "2.mp3", "10.mp3"]
