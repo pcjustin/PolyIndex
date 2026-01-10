@@ -1,6 +1,7 @@
 """Directory scanning and audio file discovery."""
 
 import re
+import unicodedata
 from pathlib import Path
 from typing import List, Union
 
@@ -53,6 +54,7 @@ def discover_files(root_path: str) -> List[str]:
     Scans the directory tree from root_path, finding all audio files
     and returning them as sorted relative paths using forward slashes.
     Uses natural sorting (e.g. 1.mp3, 2.mp3, 10.mp3).
+    Normalizes all paths to NFC (composed) form for better compatibility.
 
     Args:
         root_path: Root directory path to scan (must exist and be readable)
@@ -84,7 +86,9 @@ def discover_files(root_path: str) -> List[str]:
             rel_path = item.relative_to(root)
             # Convert to POSIX path (forward slashes)
             posix_path = rel_path.as_posix()
-            audio_files.append(posix_path)
+            # Normalize to NFC
+            nfc_path = unicodedata.normalize("NFC", posix_path)
+            audio_files.append(nfc_path)
 
     # Sort using natural sort key
     return sorted(audio_files, key=natural_sort_key)

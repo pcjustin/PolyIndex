@@ -1,7 +1,11 @@
 """Tests for scanner module."""
 
+import os
+import sys
 import tempfile
+import unicodedata
 from pathlib import Path
+from typing import List
 
 import pytest
 
@@ -195,3 +199,25 @@ class TestDiscoverFiles:
             files = discover_files(str(tmpdir_path))
             
             assert files == ["1.mp3", "2.mp3", "10.mp3"]
+
+    def test_nfc_normalization(self) -> None:
+        """Test that paths are normalized to NFC."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            
+            # Create a filename with NFD characters (e.g., 'Cafe' with combining acute)
+            # 'Café': NFC=\u00e9 (é), NFD=e\u0301 (e + combining acute)
+            nfd_name = "Cafe\u0301.mp3"
+            nfc_name = "Caf\u00e9.mp3"
+            
+            # Create file using NFD name
+            (tmpdir_path / nfd_name).touch()
+            
+            # Discover files
+            files = discover_files(str(tmpdir_path))
+            
+            # Should be normalized to NFC
+            assert len(files) == 1
+            assert files[0] == nfc_name
+            # Verify it's strictly NFC
+            assert files[0] == unicodedata.normalize("NFC", files[0])
