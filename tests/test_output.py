@@ -11,10 +11,11 @@ from polyindex.playlist import Playlist
 from polyindex.output import (
     write_stdout,
     write_file,
-    _group_by_top_level,
+    _group_by_album,
     make_relative_to_output,
     generate_multi_playlists,
 )
+from tests.audio_fixtures import make_mp3
 
 
 class TestWriteStdout:
@@ -125,18 +126,18 @@ class TestWriteFile:
             write_file(output_path, playlist)
 
 
-class TestGroupByTopLevel:
-    """Tests for _group_by_top_level function."""
+class TestGroupByAlbum:
+    """Tests for _group_by_album function."""
 
     def test_empty_list(self) -> None:
         """Test grouping empty list."""
-        result = _group_by_top_level([])
+        result = _group_by_album([], "/nonexistent")
         assert result == {}
 
     def test_single_subdirectory(self) -> None:
         """Test grouping files in single subdirectory."""
         paths = ["album/track01.mp3", "album/track02.mp3"]
-        result = _group_by_top_level(paths)
+        result = _group_by_album(paths, "/nonexistent")
         assert result == {"album": ["album/track01.mp3", "album/track02.mp3"]}
 
     def test_multiple_subdirectories(self) -> None:
@@ -146,16 +147,16 @@ class TestGroupByTopLevel:
             "album1/track02.mp3",
             "album2/song01.flac",
         ]
-        result = _group_by_top_level(paths)
+        result = _group_by_album(paths, "/nonexistent")
         assert result == {
             "album1": ["album1/track01.mp3", "album1/track02.mp3"],
             "album2": ["album2/song01.flac"],
         }
 
     def test_nested_subdirectories(self) -> None:
-        """Test that only top-level directory is key."""
+        """Test that only top-level directory is used as fallback key."""
         paths = ["album/disc1/track01.mp3", "album/disc2/track01.mp3"]
-        result = _group_by_top_level(paths)
+        result = _group_by_album(paths, "/nonexistent")
         assert result == {
             "album": ["album/disc1/track01.mp3", "album/disc2/track01.mp3"]
         }
@@ -167,11 +168,81 @@ class TestGroupByTopLevel:
             "日本語/曲02.mp3",
             "Русский/песня01.flac",
         ]
-        result = _group_by_top_level(paths)
+        result = _group_by_album(paths, "/nonexistent")
         assert result == {
             "日本語": ["日本語/曲01.mp3", "日本語/曲02.mp3"],
             "Русский": ["Русский/песня01.flac"],
         }
+
+    def test_album_tag_overrides_directory(self) -> None:
+        """Test that a readable album tag takes priority over directory."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            disc1 = tmpdir_path / "disc1"
+            disc2 = tmpdir_path / "disc2"
+            disc1.mkdir()
+            disc2.mkdir()
+            make_mp3(disc1 / "track01.mp3", album="Greatest Hits")
+            make_mp3(disc2 / "track01.mp3", album="Greatest Hits")
+
+            paths = ["disc1/track01.mp3", "disc2/track01.mp3"]
+            result = _group_by_album(paths, str(tmpdir_path))
+
+            assert result == {"Greatest Hits": paths}
+
+    def test_album_tag_sanitized_for_filename(self) -> None:
+        """Test that unsafe characters in an album tag are replaced."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            make_mp3(tmpdir_path / "track01.mp3", album="AC/DC: Live")
+
+            result = _group_by_album(["track01.mp3"], str(tmpdir_path))
+
+            assert result == {"AC_DC_ Live": ["track01.mp3"]}
+
+    def test_same_directory_stays_together_despite_differing_tags(self) -> None:
+        """Test that a multi-disc album isn't split by per-disc album tags.
+
+        Files under one top-level directory always land in the same
+        playlist, even if their album tags disagree (e.g. a disc tagged
+        by composer name instead of the shared album title).
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            album_dir = tmpdir_path / "Original Soundtrack"
+            disc1 = album_dir / "Disc 1"
+            disc2 = album_dir / "Disc 2"
+            disc1.mkdir(parents=True)
+            disc2.mkdir(parents=True)
+            make_mp3(disc1 / "01.mp3", album="Composer A")
+            make_mp3(disc2 / "01.mp3", album="Composer B")
+
+            paths = [
+                "Original Soundtrack/Disc 1/01.mp3",
+                "Original Soundtrack/Disc 2/01.mp3",
+            ]
+            result = _group_by_album(paths, str(tmpdir_path))
+
+            # Named after the first file's tag (natural sort order), not split.
+            assert result == {"Composer A": paths}
+
+    def test_directory_name_used_when_first_file_untagged(self) -> None:
+        """Test that only the first file's tag decides the directory's album.
+
+        A later file's tag is ignored if the first file has none, so the
+        directory falls back to its own name rather than mixing sources.
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            album_dir = tmpdir_path / "MyAlbum"
+            album_dir.mkdir()
+            make_mp3(album_dir / "01.mp3")  # no album tag
+            make_mp3(album_dir / "02.mp3", album="Real Album Name")
+
+            paths = ["MyAlbum/01.mp3", "MyAlbum/02.mp3"]
+            result = _group_by_album(paths, str(tmpdir_path))
+
+            assert result == {"MyAlbum": paths}
 
 
 class TestMakeRelativeToOutput:
@@ -332,3 +403,31 @@ class TestGenerateMultiPlaylists:
 
             # Verify playlist file with unicode name created
             assert (output_dir / "日本語.m3u").exists()
+
+    def test_album_tag_groups_across_directories(self) -> None:
+        """Test that tracks with the same album tag share one playlist,
+        even when scattered across different top-level directories."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            scan_root = tmpdir_path / "MUSIC"
+            disc1 = scan_root / "Disc1"
+            disc2 = scan_root / "Disc2"
+            disc1.mkdir(parents=True)
+            disc2.mkdir(parents=True)
+            make_mp3(disc1 / "track01.mp3", album="Greatest Hits")
+            make_mp3(disc2 / "track01.mp3", album="Greatest Hits")
+
+            output_dir = tmpdir_path / "out"
+            output_dir.mkdir()
+
+            paths = ["Disc1/track01.mp3", "Disc2/track01.mp3"]
+            generate_multi_playlists(str(output_dir), str(scan_root), paths)
+
+            assert (output_dir / "Greatest Hits.m3u").exists()
+            assert not (output_dir / "Disc1.m3u").exists()
+            assert not (output_dir / "Disc2.m3u").exists()
+
+            content = (output_dir / "Greatest Hits.m3u").read_text(encoding="utf-8")
+            assert "MUSIC/Disc1/track01.mp3" in content
+            assert "MUSIC/Disc2/track01.mp3" in content
