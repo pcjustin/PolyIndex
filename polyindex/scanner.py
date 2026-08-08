@@ -1,6 +1,7 @@
 """Directory scanning and audio file discovery."""
 
 import re
+import sys
 import unicodedata
 from pathlib import Path
 from typing import List, Union
@@ -16,6 +17,36 @@ AUDIO_EXTENSIONS = {
     ".aac",
     ".dsf",
 }
+
+# Characters illegal in Windows filenames. Some players' filesystem/media
+# scanners choke on these even outside Windows (e.g. a literal '"' gets
+# remapped to a private-use codepoint by SFM-style drivers, which some
+# taggers then fail to index).
+ILLEGAL_FILENAME_CHARS = re.compile(r'[\\/:*?"<>|]')
+
+
+def _sanitize_audio_filename(path: Path) -> Path:
+    """Rename a file on disk if its name contains characters illegal on
+    Windows filesystems. Returns the (possibly renamed) path.
+
+    Args:
+        path: Path to an audio file
+
+    Returns:
+        The original path, or the new path if a rename happened
+    """
+    if not ILLEGAL_FILENAME_CHARS.search(path.name):
+        return path
+    new_name = ILLEGAL_FILENAME_CHARS.sub("_", path.name)
+    new_path = path.with_name(new_name)
+    if new_path.exists():
+        sys.stderr.write(
+            f"Warning: cannot rename {path.name!r} to {new_name!r}, "
+            f"target already exists. Skipping rename.\n"
+        )
+        return path
+    path.rename(new_path)
+    return new_path
 
 
 def is_audio_file(path: Path) -> bool:
@@ -55,6 +86,8 @@ def discover_files(root_path: str) -> List[str]:
     and returning them as sorted relative paths using forward slashes.
     Uses natural sorting (e.g. 1.mp3, 2.mp3, 10.mp3).
     Normalizes all paths to NFC (composed) form for better compatibility.
+    Renames files whose names contain characters illegal in Windows
+    filenames (see ILLEGAL_FILENAME_CHARS).
 
     Args:
         root_path: Root directory path to scan (must exist and be readable)
@@ -87,6 +120,7 @@ def discover_files(root_path: str) -> List[str]:
             and not item.name.startswith("._")
             and not item.name.startswith(".")
         ):
+            item = _sanitize_audio_filename(item)
             # Get relative path and normalize to forward slashes
             rel_path = item.relative_to(root)
             # Convert to POSIX path (forward slashes)
