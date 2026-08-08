@@ -1,10 +1,12 @@
 """Output formatting and file writing."""
 
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, TextIO
 
+from polyindex.metadata import read_album
 from polyindex.playlist import Playlist, create_playlist
 
 
@@ -48,21 +50,45 @@ def write_file(file_path: str, playlist: Playlist) -> None:
         raise IOError(f"Failed to write playlist to {file_path}: {e}") from e
 
 
-def _group_by_top_level(paths: List[str]) -> Dict[str, List[str]]:
-    """Group paths by their top-level directory.
+def _sanitize_filename(name: str) -> str:
+    """Replace filesystem-unsafe characters in a tag value.
 
     Args:
-        paths: List of relative paths from scanner
+        name: Raw string (e.g. an album tag)
 
     Returns:
-        Dict mapping top-level directory name to list of paths
+        String safe to use as a filename
     """
-    groups: Dict[str, List[str]] = defaultdict(list)
+    return re.sub(r'[\\/:*?"<>|]', "_", name).strip() or "Unknown"
+
+
+def _group_by_album(paths: List[str], scan_root: str) -> Dict[str, List[str]]:
+    """Group paths by album, keeping each top-level directory intact.
+
+    Files sharing a top-level directory always stay together (e.g. a
+    multi-disc album's "Disc 1"/"Disc 2" subfolders won't get split up
+    just because their tracks carry different album tags). The album
+    name for a directory is read from its first file (falling back to
+    the directory name), and directories are then merged when they
+    share that album name, so the same album split across separate
+    top-level directories still lands in one playlist.
+
+    Args:
+        paths: List of relative paths from scanner (naturally sorted)
+        scan_root: Absolute path to the scan root (used to read tags)
+
+    Returns:
+        Dict mapping album (or directory) name to list of paths
+    """
+    root = Path(scan_root)
+    by_directory: Dict[str, List[str]] = defaultdict(list)
     for path_str in paths:
-        parts = Path(path_str).parts
-        if len(parts) >= 1:
-            top_level = parts[0]
-            groups[top_level].append(path_str)
+        by_directory[Path(path_str).parts[0]].append(path_str)
+
+    groups: Dict[str, List[str]] = defaultdict(list)
+    for directory, dir_paths in by_directory.items():
+        album = read_album(root / dir_paths[0]) or directory
+        groups[_sanitize_filename(album)].extend(dir_paths)
     return dict(groups)
 
 
@@ -119,15 +145,15 @@ def generate_multi_playlists(
         msg = f"Output path is not a directory: {output_dir}"
         raise NotADirectoryError(msg)
 
-    # Group files by top-level directory
-    groups = _group_by_top_level(all_paths)
+    # Group files by album tag (falls back to top-level directory)
+    groups = _group_by_album(all_paths, scan_root)
 
     if not groups:
         sys.stderr.write(f"Warning: No subdirectories found in {scan_root}\n")
         return
 
     # Generate playlist for each group
-    for top_level_dir, paths in sorted(groups.items()):
+    for album_name, paths in sorted(groups.items()):
         # Transform paths to be relative to output directory
         transformed_paths = [
             make_relative_to_output(p, scan_root, output_dir)
@@ -138,7 +164,7 @@ def generate_multi_playlists(
         playlist = create_playlist(transformed_paths)
 
         # Determine output filename
-        output_file = output_path / f"{top_level_dir}.m3u"
+        output_file = output_path / f"{album_name}.m3u"
 
         # Write playlist (reuse existing write_file function)
         write_file(str(output_file), playlist)

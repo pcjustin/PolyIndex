@@ -6,11 +6,10 @@ PolyIndex is a Python CLI tool that generates `.m3u` playlists from audio file d
 
 - **Recursive directory scanning** - Discovers all audio files in directory trees
 - **Deterministic output** - Same input always produces identical output (lexicographically sorted)
-- **Single or multiple playlists** - Generate one playlist or separate playlists per subdirectory
-- **No metadata parsing** - Identifies files by extension only
+- **Single or multiple playlists** - Generate one playlist, or one playlist per album
+- **Album-aware grouping** - Multi-playlist mode reads each file's album tag, so a split album still ends up in one playlist
 - **Cross-platform paths** - Uses forward slashes for maximum portability
 - **UTF-8 support** - Handles Unicode filenames correctly
-- **Stdlib-only** - No external dependencies
 - **Fast** - Pure Python, efficient file discovery
 
 ## Supported Audio Formats
@@ -26,9 +25,10 @@ PolyIndex is a Python CLI tool that generates `.m3u` playlists from audio file d
 
 ## Installation
 
-No installation required. Run directly as a Python module:
+Install the dependencies, then run as a Python module:
 
 ```bash
+pip install -r requirements.txt
 python -m polyindex /path/to/music
 ```
 
@@ -58,27 +58,28 @@ python -m polyindex /path/to/music > playlist.m3u
 
 ### Multi-Playlist Mode
 
-When `-o` points to a **directory**, PolyIndex generates separate `.m3u` files for each top-level subdirectory:
+When `-o` points to a **directory**, PolyIndex generates one `.m3u` file per album:
 
 ```bash
 python -m polyindex /path/to/music -o /output/directory
 ```
 
-This creates one playlist file per album/subdirectory:
+Files under the same top-level directory always stay in one playlist (so a multi-disc album's `Disc 1/`, `Disc 2/` subfolders never get split apart, even if their tracks carry different album tags). That directory's album name comes from its first file's album tag (read via [mutagen](https://mutagen.readthedocs.io/)), falling back to the directory name itself if untagged. Separate top-level directories are then merged together whenever they resolve to the same album name — so the same album split across sibling folders still lands in one playlist:
+
 ```
-/output/directory/Album1.m3u
+/output/directory/Greatest Hits.m3u
 /output/directory/Album2.m3u
 /output/directory/Album3.m3u
 ```
 
-Each playlist contains only files from that subdirectory, with paths relative to the output directory.
+Characters that aren't safe in filenames (e.g. `/` in an album name like "AC/DC") are replaced with `_`.
 
 ### Command-line Options
 
 - `root` - (Required) Root directory to scan for audio files
 - `-o, --output` - (Optional) Output destination:
   - If **file path**: Creates a single `.m3u` file
-  - If **directory**: Creates separate `.m3u` files for each top-level subdirectory
+  - If **directory**: Creates one `.m3u` file per album (grouped by album tag, falling back to top-level directory)
   - If omitted: Writes single playlist to stdout
 
 ## Examples
@@ -169,11 +170,12 @@ Tests use temporary directories to verify:
 
 ## Architecture
 
-PolyIndex follows a three-module design:
+PolyIndex follows a small, module-per-concern design:
 
 - **scanner.py** - Directory traversal and audio file discovery
+- **metadata.py** - Reading album tags from audio files
 - **playlist.py** - Playlist structure and formatting
-- **output.py** - Writing to stdout or files
+- **output.py** - Writing to stdout or files, and grouping by album for multi-playlist mode
 - **main.py** - CLI argument parsing and orchestration
 
 Each module is independent and testable with no side effects except at I/O boundaries.
@@ -181,7 +183,7 @@ Each module is independent and testable with no side effects except at I/O bound
 ## Limitations
 
 - Does not follow symbolic links
-- Does not parse audio file metadata
+- Only reads the album tag for grouping; does not parse or write other metadata (artist, title, track number, etc.)
 - Does not generate .m3u8 (extended format) playlists
 - Does not support custom file ordering or filtering
 - No recursive symlink protection (will detect loops and report error)
