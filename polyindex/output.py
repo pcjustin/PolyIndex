@@ -2,6 +2,7 @@
 
 import re
 import sys
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, TextIO
@@ -125,6 +126,12 @@ def generate_multi_playlists(
 ) -> None:
     """Generate separate .m3u files for each top-level subdirectory.
 
+    After writing the current set of playlists, deletes any leftover
+    .m3u files in output_dir that weren't part of this run (avoids
+    orphaned playlists from renamed/removed albums), and deletes a
+    stale mpd.db in output_dir, if present, to force MPD-based players
+    to fully re-index the library.
+
     Args:
         output_dir: Directory where .m3u files should be written
         scan_root: Original scan root directory
@@ -152,7 +159,11 @@ def generate_multi_playlists(
         sys.stderr.write(f"Warning: No subdirectories found in {scan_root}\n")
         return
 
-    # Generate playlist for each group
+    # Generate playlist for each group, tracking filenames written so
+    # leftover .m3u files (e.g. from a renamed/removed album) can be
+    # identified afterward. Deleting old files only after the new ones
+    # are written avoids losing playlists if generation fails partway.
+    written_names = set()
     for album_name, paths in sorted(groups.items()):
         # Transform paths to be relative to output directory
         transformed_paths = [
@@ -168,3 +179,24 @@ def generate_multi_playlists(
 
         # Write playlist (reuse existing write_file function)
         write_file(str(output_file), playlist)
+        written_names.add(unicodedata.normalize("NFC", output_file.name))
+
+    # Remove orphaned playlists left over from a previous run. Compare
+    # NFC-normalized names since some filesystems (e.g. exFAT via macOS)
+    # can present a name in a different Unicode normalization form than
+    # it was written with. Snapshot the listing first so we're not
+    # mutating the directory while iterating it.
+    for old_m3u in list(output_path.glob("*.m3u")):
+        if unicodedata.normalize("NFC", old_m3u.name) not in written_names:
+            # glob/scandir return decomposed (NFD) names for dakuten filenames on
+            # macOS exFAT (fskit); os.unlink rejects the NFD form but accepts the
+            # composed (NFC) form, so unlink via the NFC-normalized name.
+            (old_m3u.parent / unicodedata.normalize("NFC", old_m3u.name)).unlink()
+
+    # Force a full re-index on players (e.g. Chord Poly's MPD) whose
+    # database otherwise goes stale and silently ignores newly added
+    # albums even after an in-app "rescan".
+    mpd_db_path = output_path / "mpd.db"
+    if mpd_db_path.exists():
+        mpd_db_path.unlink()
+        sys.stderr.write(f"Removed stale {mpd_db_path} to force a full re-index\n")

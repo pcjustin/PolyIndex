@@ -431,3 +431,79 @@ class TestGenerateMultiPlaylists:
             content = (output_dir / "Greatest Hits.m3u").read_text(encoding="utf-8")
             assert "MUSIC/Disc1/track01.mp3" in content
             assert "MUSIC/Disc2/track01.mp3" in content
+
+    def test_removes_stale_mpd_db(self, capsys) -> None:
+        """Test that a stale mpd.db in output_dir is deleted to force a
+        full re-index on MPD-based players."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            scan_root = tmpdir_path / "MUSIC"
+            album = scan_root / "Album1"
+            album.mkdir(parents=True)
+            (album / "track01.mp3").touch()
+
+            output_dir = tmpdir_path / "out"
+            output_dir.mkdir()
+            (output_dir / "mpd.db").write_bytes(b"stale")
+
+            paths = ["Album1/track01.mp3"]
+            generate_multi_playlists(str(output_dir), str(scan_root), paths)
+
+            assert not (output_dir / "mpd.db").exists()
+            captured = capsys.readouterr()
+            assert "Removed stale" in captured.err
+
+    def test_no_mpd_db_is_a_noop(self) -> None:
+        """Test that generation succeeds normally when there's no mpd.db to remove."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            scan_root = tmpdir_path / "MUSIC"
+            album = scan_root / "Album1"
+            album.mkdir(parents=True)
+            (album / "track01.mp3").touch()
+
+            output_dir = tmpdir_path / "out"
+            output_dir.mkdir()
+
+            paths = ["Album1/track01.mp3"]
+            generate_multi_playlists(str(output_dir), str(scan_root), paths)
+
+    def test_removes_orphaned_playlists(self) -> None:
+        """Test that stale .m3u files from a previous run (e.g. for a
+        renamed or removed album) are deleted before writing the current set."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            scan_root = tmpdir_path / "MUSIC"
+            album = scan_root / "Album1"
+            album.mkdir(parents=True)
+            (album / "track01.mp3").touch()
+
+            output_dir = tmpdir_path / "out"
+            output_dir.mkdir()
+            (output_dir / "OldAlbum.m3u").write_text("stale", encoding="utf-8")
+
+            paths = ["Album1/track01.mp3"]
+            generate_multi_playlists(str(output_dir), str(scan_root), paths)
+
+            assert not (output_dir / "OldAlbum.m3u").exists()
+            assert (output_dir / "Album1.m3u").exists()
+
+    def test_empty_scan_does_not_delete_existing_playlists(self) -> None:
+        """Test that existing .m3u files are left alone when the scan finds
+        nothing (avoids wiping out a valid library on a bad scan_root)."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+
+            scan_root = tmpdir_path / "MUSIC"
+            scan_root.mkdir()
+
+            output_dir = tmpdir_path / "out"
+            output_dir.mkdir()
+            (output_dir / "Existing.m3u").write_text("keep me", encoding="utf-8")
+
+            generate_multi_playlists(str(output_dir), str(scan_root), [])
+
+            assert (output_dir / "Existing.m3u").exists()

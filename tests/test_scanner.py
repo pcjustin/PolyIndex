@@ -222,6 +222,30 @@ class TestDiscoverFiles:
             # Verify it's strictly NFC
             assert files[0] == unicodedata.normalize("NFC", files[0])
 
+    def test_renames_illegal_windows_characters(self) -> None:
+        """Test that filenames with Windows-illegal characters get sanitized."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            bad_name = 'track "quoted".mp3'
+            (tmpdir_path / bad_name).touch()
+
+            files = discover_files(str(tmpdir_path))
+
+            assert files == ["track _quoted_.mp3"]
+            assert not (tmpdir_path / bad_name).exists()
+            assert (tmpdir_path / "track _quoted_.mp3").exists()
+
+    def test_rename_skipped_on_collision(self) -> None:
+        """Test that a rename is skipped (not overwritten) if the target already exists."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            (tmpdir_path / 'track "a".mp3').touch()
+            (tmpdir_path / "track _a_.mp3").touch()
+
+            files = discover_files(str(tmpdir_path))
+
+            assert set(files) == {'track "a".mp3', "track _a_.mp3"}
+
     def test_ignore_dot_underscore_files(self) -> None:
         """Test that macOS resource fork files (._*) are ignored."""
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -74,6 +74,10 @@ Files under the same top-level directory always stay in one playlist (so a multi
 
 Characters that aren't safe in filenames (e.g. `/` in an album name like "AC/DC") are replaced with `_`.
 
+PolyIndex also renames source audio files whose names contain characters illegal in Windows filenames (`\ / : * ? " < > |`) to the same `_`-substituted form. Some players' filesystem/media scanners fail to index files with these characters (e.g. MPD-based players can silently drop a track whose name contains a literal `"`), so this rename happens unconditionally during scanning, before playlists are written.
+
+Before writing the current set of playlists, every existing `.m3u` file in `output_dir` is deleted — this clears out orphaned playlists left behind by renamed or removed albums. If `output_dir` also contains an `mpd.db` file, it's deleted after playlists are generated. This forces MPD-based players (e.g. Chord Poly) to fully rebuild their index instead of relying on a stale or incremental "rescan" that may silently skip newly added albums.
+
 ### Command-line Options
 
 - `root` - (Required) Root directory to scan for audio files
@@ -134,9 +138,10 @@ python -m polyindex /path/to/music | head -20
 
 1. **Scan** - Recursively walks the directory tree from the root
 2. **Filter** - Keeps only files with recognized audio extensions (case-insensitive)
-3. **Normalize** - Converts file paths to POSIX format (forward slashes)
-4. **Sort** - Sorts paths lexicographically for deterministic output
-5. **Output** - Writes one path per line to stdout or specified file
+3. **Sanitize** - Renames files with Windows-illegal characters in their names
+4. **Normalize** - Converts file paths to POSIX format (forward slashes)
+5. **Sort** - Sorts paths lexicographically for deterministic output
+6. **Output** - Writes one path per line to stdout or specified file (in multi-playlist mode, removes existing `.m3u` files and a stale `mpd.db` first)
 
 ## Design Principles
 
@@ -144,7 +149,7 @@ python -m polyindex /path/to/music | head -20
 - **Pure functions** - Scanner and playlist builder have no side effects
 - **Deterministic** - Same input always produces identical output
 - **Simple** - Minimal code, no framework dependencies
-- **Read-only** - Never modifies source directory or files
+- **Read-only, with narrow exceptions** - Never modifies audio file contents or tags. It does rename audio files containing Windows-illegal characters, and in multi-playlist mode clears existing `.m3u` files plus a stale `mpd.db` from the output directory, all for player compatibility (see Multi-Playlist Mode above)
 
 ## Testing
 
